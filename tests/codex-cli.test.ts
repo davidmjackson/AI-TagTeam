@@ -1,6 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CodexCli, buildArgs, type CodexCliOptions } from '../src/codex/cli.js';
+import {
+  CodexCli,
+  DETAIL_LIMIT,
+  buildArgs,
+  killAllCodex,
+  truncate,
+  type CodexCliOptions,
+} from '../src/codex/cli.js';
 import { CodexError } from '../src/codex/errors.js';
 
 const FAKE = fileURLToPath(new URL('./fixtures/fake-codex.mjs', import.meta.url));
@@ -20,26 +27,46 @@ afterEach(() => {
 });
 
 describe('buildArgs', () => {
-  it('starts read-only with the schema and reads the prompt from stdin', () => {
-    expect(buildArgs(options(), null)).toEqual([
+  const isolation = (args: string[]): string[] => args.slice(0, args.indexOf('--json'));
+
+  it('starts read-only, isolated from user config, with the schema and stdin prompt', () => {
+    const args = buildArgs(options(), null);
+    expect(args.slice(0, 5)).toEqual([
       'exec',
-      '--json',
-      '-m',
-      'gpt-test',
-      '-c',
-      'sandbox_mode="read-only"',
-      '--skip-git-repo-check',
+      '-s',
+      'read-only',
+      '--ignore-user-config',
+      '--ignore-rules',
+    ]);
+    for (const feature of ['apps', 'plugins', 'hooks', 'computer_use', 'browser_use'])
+      expect(args.join(' ')).toContain(`--disable ${feature}`);
+    expect(args.slice(-5)).toEqual([
       '--output-schema',
       '/abs/reply.schema.json',
+      '-m',
+      'gpt-test',
       '-',
     ]);
   });
 
-  it('resumes read-only with the thread id', () => {
-    const args = buildArgs(options(), 'thread-9');
-    expect(args.slice(0, 2)).toEqual(['exec', 'resume']);
-    expect(args).toContain('sandbox_mode="read-only"');
-    expect(args.slice(-2)).toEqual(['thread-9', '-']);
+  it('applies the same isolation before the resume subcommand', () => {
+    const start = buildArgs(options(), null);
+    const resume = buildArgs(options(), 'thread-9');
+    expect(isolation(resume)).toEqual(isolation(start));
+    expect(resume.slice(-3)).toEqual(['resume', 'thread-9', '-']);
+  });
+});
+
+describe('buildArgs model', () => {
+  it('omits -m when no model is configured', () => {
+    expect(buildArgs(options({ model: null }), null)).not.toContain('-m');
+  });
+});
+
+describe('truncate', () => {
+  it('keeps short text and cuts long text', () => {
+    expect(truncate('abc', 5)).toBe('abc');
+    expect(truncate('abcdefgh', 5)).toBe('abcde… [truncated]');
   });
 });
 
@@ -56,7 +83,7 @@ describe('CodexCli', () => {
     const { argv, stdin } = echoed(reply.text);
     expect(stdin).toBe(prompt);
     expect(argv.join(' ')).not.toContain('whoami');
-    expect(argv).toContain('sandbox_mode="read-only"');
+    expect(argv.slice(0, 3)).toEqual(['exec', '-s', 'read-only']);
   });
 });
 
@@ -101,5 +128,32 @@ describe('CodexCli failures', () => {
     ).rejects.toMatchObject({
       kind: 'failed',
     });
+  });
+});
+
+describe('CodexCli output handling', () => {
+  it('decodes a multi-byte character split across chunks', async () => {
+    process.env.FAKE_CODEX_MODE = 'split-utf8';
+    const reply = await new CodexCli(options()).start('x');
+    expect(reply.text).toBe('ünï €');
+  });
+
+  it('kills codex and fails when output exceeds the limit', async () => {
+    process.env.FAKE_CODEX_MODE = 'flood';
+    await expect(new CodexCli(options()).start('x')).rejects.toThrow('size limit');
+  });
+
+  it('truncates long error detail', async () => {
+    process.env.FAKE_CODEX_MODE = 'long-error';
+    const error = (await new CodexCli(options()).start('x').catch((e: unknown) => e)) as CodexError;
+    expect(error.message.length).toBeLessThan(DETAIL_LIMIT + 20);
+  });
+
+  it('kills live codex processes on shutdown', async () => {
+    process.env.FAKE_CODEX_MODE = 'hang';
+    const pending = new CodexCli(options({ timeoutMs: 10_000 })).start('x');
+    await new Promise((r) => setTimeout(r, 200));
+    killAllCodex();
+    await expect(pending).rejects.toThrow();
   });
 });

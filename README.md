@@ -13,6 +13,10 @@ number of rounds and ends one of two ways:
 
 Every debate leaves a verbatim Markdown transcript in the repo's `docs/debates/`.
 
+> **Your code goes to OpenAI.** Codex sends what it reads to OpenAI under your ChatGPT
+> account, and personal plans may train on it by default. Use at your own risk; see
+> [DISCLAIMER.md](DISCLAIMER.md).
+
 ChatGPT runs through the [Codex CLI](https://github.com/openai/codex) signed in with your
 ChatGPT account, so debates use your existing ChatGPT plan rather than an API key.
 
@@ -280,6 +284,8 @@ check besides `doctor` that calls ChatGPT.
 The design is in
 [`docs/superpowers/specs/2026-10-16-ai-tagteam-design.md`](docs/superpowers/specs/2026-10-16-ai-tagteam-design.md).
 
-## Licence
+## Licence and disclaimer
 
-To be chosen before the first npm release.
+[MIT](LICENSE). TagTeam is provided as is, and you use it at your own risk. Debates send
+your code to OpenAI under your own ChatGPT account. Read [DISCLAIMER.md](DISCLAIMER.md)
+for the data notice, GDPR and the EU AI Act before using it on code you care about.

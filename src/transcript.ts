@@ -26,7 +26,7 @@ export class Transcript {
   }
 }
 export function renderHeader(state: DebateState, config: TagteamConfig): string {
-  return `# Debate: ${state.topic}\n\n- Id: ${state.id}\n- Opened: ${state.createdAt}\n- Model: ${config.model ?? 'Codex default'}\n- Max rounds: ${config.maxRounds}\n\n`;
+  return `# Debate: ${state.topic}\n\n> AI-generated: this debate is between two AI systems, Claude (Anthropic) and ChatGPT (OpenAI, via Codex). Check it before acting on it.\n\n- Id: ${state.id}\n- Opened: ${state.createdAt}\n- Model: ${config.model ?? 'Codex default'}\n- Max rounds: ${config.maxRounds}\n\n`;
 }
 
 export function renderClaude(round: number, maxRounds: number, text: string): string {

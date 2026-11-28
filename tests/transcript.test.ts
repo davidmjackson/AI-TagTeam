@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RefereeError } from '../src/rules.js';
-import { Transcript, renderChatGpt, renderEscalated } from '../src/transcript.js';
+import { DEFAULT_CONFIG } from '../src/config.js';
+import { Transcript, renderChatGpt, renderEscalated, renderHeader } from '../src/transcript.js';
 import type { ChatGptTurn, DebateState } from '../src/types.js';
 
 const turn = (overrides: Partial<ChatGptTurn>): ChatGptTurn => ({
@@ -80,5 +81,16 @@ describe('renderers', () => {
     );
     expect(text).toContain('ESCALATED to Alex');
     expect(text.indexOf('Claude final')).toBeLessThan(text.indexOf('ChatGPT final'));
+  });
+});
+
+describe('renderHeader', () => {
+  it('discloses that the transcript is AI-generated', () => {
+    const text = renderHeader(
+      { topic: 'T', id: 'd-1', createdAt: 'now' } as DebateState,
+      DEFAULT_CONFIG,
+    );
+    expect(text).toContain('AI-generated');
+    expect(text).toContain('Claude (Anthropic) and ChatGPT (OpenAI');
   });
 });

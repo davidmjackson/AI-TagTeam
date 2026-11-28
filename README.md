@@ -13,6 +13,10 @@ number of rounds and ends one of two ways:
 
 Every debate leaves a verbatim Markdown transcript in the repo's `docs/debates/`.
 
+![Claude Code checking ChatGPT's objections in a TagTeam debate, then conceding them](https://raw.githubusercontent.com/davidmjackson/AI-TagTeam/main/docs/images/debate.png)
+
+_ChatGPT objects; Claude checks the claims against the code and concedes the ones that hold._
+
 > **Your code goes to OpenAI.** Codex sends what it reads to OpenAI under your ChatGPT
 > account, and personal plans may train on it by default. Use at your own risk; see
 > [DISCLAIMER.md](DISCLAIMER.md).

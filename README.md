@@ -57,6 +57,22 @@ ChatGPT account, so debates use your existing ChatGPT plan rather than an API ke
 
 4. Restart Claude Code and ask it to "debate X with ChatGPT".
 
+### Setting up Codex
+
+TagTeam talks to ChatGPT through OpenAI's Codex CLI, using your ChatGPT sign-in.
+
+- **Plan.** Codex is included with ChatGPT Plus, Pro, Business, Edu and Enterprise.
+  Free and Go access has changed over time; check OpenAI's
+  [Codex plan article](https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan)
+  before relying on it. Debates count against your plan's Codex usage.
+- **Install.** `npm install -g @openai/codex`, or `brew install --cask codex` on macOS.
+  OpenAI's setup notes are in the [Codex repo](https://github.com/openai/codex).
+- **Sign in to the right account.** `codex login --device-auth` signs Codex in to one
+  ChatGPT account. If you have both a personal and a work account, debates use the plan
+  and data settings of whichever you sign in with.
+- **Check.** `codex login status` should print `Logged in using ChatGPT`. Then run
+  `npx -y ai-tagteam doctor` to prove a live turn works.
+
 ### From source
 
 ```bash
@@ -69,6 +85,17 @@ claude mcp add --scope user tagteam -e TAGTEAM_OWNER="Alex" -- node "$PWD/dist/i
 
 After any change to `src/`, run `npm run build` and restart Claude Code.
 
+### Where it lives and updating
+
+`claude mcp add` only registers a command, in Claude Code's config (`~/.claude.json`).
+On first start, `npx` downloads TagTeam into npm's cache (`~/.npm/_npx/`) and reuses it
+after that. Debates are written to each repo's `docs/debates/`, and working state to its
+`.tagteam/`, which git ignores.
+
+Because `npx` reuses its cached copy, a new release is not picked up automatically. To
+update, delete npm's `npx` cache (`rm -rf ~/.npm/_npx`) and restart Claude Code. To choose when you upgrade,
+register a fixed version instead (`npx -y ai-tagteam@0.2.1`) and re-register to move on.
+
 ## Configuration
 
 Settings are layered: built-in defaults, then environment variables, then the repo's
@@ -78,7 +105,8 @@ rather than ignored.
 ### Environment variables (set at install)
 
 Pass these with `-e` on `claude mcp add`, after the server name and before `--`. To change one later, run
-`claude mcp remove --scope user tagteam` and add it again.
+`claude mcp remove --scope user tagteam`, add it again, and restart Claude Code.
+`claude mcp get tagteam` shows the values in use.
 
 | Variable             | Default         | Meaning                                                                |
 | -------------------- | --------------- | ---------------------------------------------------------------------- |

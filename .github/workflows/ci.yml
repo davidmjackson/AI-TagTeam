@@ -16,9 +16,9 @@ jobs:
       - name: Dispatcher matches the pinned standard
         run: |
           set -euo pipefail
-          sha="$(cat .standards-sha)"
-          size="$(wc -c < .standards-sha)"
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && [ "$size" -le 41 ] || { echo "::error::.standards-sha must hold one full commit SHA on one line"; exit 1; }
+          sha="$(head -c 40 .standards-sha)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] && { printf '%s\n' "$sha" | cmp -s - .standards-sha || printf '%s' "$sha" | cmp -s - .standards-sha; } ||
+            { echo "::error::.standards-sha must hold one full commit SHA on one line"; exit 1; }
           [ ! -e ../CodingStandards ] || { echo "::error::../CodingStandards already exists"; exit 1; }
           git init -q ../CodingStandards
           git -C ../CodingStandards fetch -q --depth 1 https://github.com/davidmjackson/CodingStandards.git "$sha"

@@ -13,6 +13,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Dispatcher matches the pinned standard
+        run: |
+          set -euo pipefail
+          sha="$(cat .standards-sha)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::.standards-sha must hold one full commit SHA"; exit 1; }
+          git init -q ../CodingStandards
+          git -C ../CodingStandards fetch -q --depth 1 https://github.com/davidmjackson/CodingStandards.git "$sha"
+          [ "$(git -C ../CodingStandards rev-parse FETCH_HEAD)" = "$sha" ]
+          git -C ../CodingStandards checkout -q FETCH_HEAD
+          cmp hooks/dispatch.sh ../CodingStandards/hooks/dispatch.sh
+          test -x hooks/dispatch.sh
+          [ "$(git ls-files -s hooks/dispatch.sh | cut -c1-6)" = 100755 ] || { echo "::error::hooks/dispatch.sh must be committed as 100755"; exit 1; }
       - uses: actions/setup-node@v4
         with:
           node-version: '20'

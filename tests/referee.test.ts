@@ -65,7 +65,7 @@ describe('rounds and escalation', () => {
     await expect(referee.reply(id, 'one more')).rejects.toThrow(RefereeError);
     expect(runner.calls).toHaveLength(3);
     const transcript = await read(last.transcriptPath);
-    expect(transcript).toContain('## Outcome: ESCALATED to David');
+    expect(transcript).toContain('## Outcome: ESCALATED to the user');
     expect(transcript).toContain('Claude final');
     expect(transcript).toContain('C final');
   });
@@ -126,7 +126,7 @@ describe('rulings', () => {
     const ruled = await referee.recordRuling(id, 'Spaces, per house style.');
     expect(ruled.status).toBe('ruled');
     expect(await read(ruled.transcriptPath)).toContain(
-      "## David's ruling (relayed by Claude)\n\nSpaces, per house style.",
+      '## Ruling by the user (relayed by Claude)\n\nSpaces, per house style.',
     );
     await expect(referee.recordRuling(id, 'again')).rejects.toThrow(RefereeError);
   });

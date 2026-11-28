@@ -88,7 +88,11 @@ export class Referee {
     await this.guard(key, () =>
       this.deps.transcript.append(id, renderHeader(state, this.deps.config)),
     );
-    const prompt = openingPrompt({ ...input, files: input.files ?? [] }, maxRounds);
+    const prompt = openingPrompt(
+      { ...input, files: input.files ?? [] },
+      maxRounds,
+      this.deps.config.owner,
+    );
     return this.claudeTurn(state, input.claudePosition, prompt);
   }
 
@@ -96,7 +100,12 @@ export class Referee {
     const state = await this.deps.store.load(id);
     assertAllowed('reply', state.status);
     this.claim(id);
-    const prompt = followUpPrompt(response, state.round + 1, state.maxRounds);
+    const prompt = followUpPrompt(
+      response,
+      state.round + 1,
+      state.maxRounds,
+      this.deps.config.owner,
+    );
     return this.claudeTurn(state, response, prompt);
   }
 
@@ -115,7 +124,7 @@ export class Referee {
     assertAllowed('ruling', state.status);
     state.status = 'ruled';
     await this.deps.store.save(state);
-    await this.deps.transcript.append(id, renderRuling(ruling));
+    await this.deps.transcript.append(id, renderRuling(ruling, this.deps.config.owner));
     return this.result(state);
   }
 
@@ -202,7 +211,7 @@ export class Referee {
     if (state.status === 'agreed')
       await this.deps.transcript.append(state.id, renderAgreed(turn.agreedSolution));
     if (state.status === 'escalated')
-      await this.deps.transcript.append(state.id, renderEscalated(state));
+      await this.deps.transcript.append(state.id, renderEscalated(state, this.deps.config.owner));
     return this.result(state);
   }
 

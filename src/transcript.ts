@@ -26,7 +26,7 @@ export class Transcript {
 }
 
 export function renderHeader(state: DebateState, config: TagteamConfig): string {
-  return `# Debate: ${state.topic}\n\n- Id: ${state.id}\n- Opened: ${state.createdAt}\n- Model: ${config.model}\n- Max rounds: ${config.maxRounds}\n\n`;
+  return `# Debate: ${state.topic}\n\n- Id: ${state.id}\n- Opened: ${state.createdAt}\n- Model: ${config.model ?? 'Codex default'}\n- Max rounds: ${config.maxRounds}\n\n`;
 }
 
 export function renderClaude(round: number, maxRounds: number, text: string): string {
@@ -42,12 +42,12 @@ export function renderAgreed(solution: string): string {
   return `## Outcome: AGREED\n\n**Agreed solution, in ChatGPT's words:**\n\n${solution}\n\n`;
 }
 
-export function renderEscalated(state: DebateState): string {
-  return `## Outcome: ESCALATED to David\n\n### Claude's final position\n\n${state.lastClaude}\n\n### ChatGPT's final position\n\n${state.lastChatGpt}\n\n`;
+export function renderEscalated(state: DebateState, owner: string): string {
+  return `## Outcome: ESCALATED to ${owner}\n\n### Claude's final position\n\n${state.lastClaude}\n\n### ChatGPT's final position\n\n${state.lastChatGpt}\n\n`;
 }
 
-export function renderRuling(ruling: string): string {
-  return `## David's ruling (relayed by Claude)\n\n${ruling}\n\n`;
+export function renderRuling(ruling: string, owner: string): string {
+  return `## Ruling by ${owner} (relayed by Claude)\n\n${ruling}\n\n`;
 }
 
 export function renderNote(text: string): string {

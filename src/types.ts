@@ -28,7 +28,8 @@ export interface DebateState {
 }
 
 export interface TagteamConfig {
-  model: string;
+  owner: string;
+  model: string | null;
   checkpoints: string[];
   maxRounds: number;
   timeoutMs: number;

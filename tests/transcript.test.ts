@@ -55,11 +55,14 @@ describe('renderers', () => {
   });
 
   it('puts both final positions side by side on escalation', () => {
-    const text = renderEscalated({
-      lastClaude: 'Claude final',
-      lastChatGpt: 'ChatGPT final',
-    } as DebateState);
-    expect(text).toContain('ESCALATED');
+    const text = renderEscalated(
+      {
+        lastClaude: 'Claude final',
+        lastChatGpt: 'ChatGPT final',
+      } as DebateState,
+      'Alex',
+    );
+    expect(text).toContain('ESCALATED to Alex');
     expect(text.indexOf('Claude final')).toBeLessThan(text.indexOf('ChatGPT final'));
   });
 });

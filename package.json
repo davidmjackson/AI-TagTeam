@@ -1,6 +1,6 @@
 {
   "name": "ai-tagteam",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "MCP server that lets Claude Code debate decisions with ChatGPT through the Codex CLI, read-only, with a referee that owns the verdict and the transcript.",
   "license": "MIT",
   "type": "module",

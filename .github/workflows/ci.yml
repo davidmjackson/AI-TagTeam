@@ -23,7 +23,7 @@ jobs:
           [ "$(git -C ../CodingStandards rev-parse FETCH_HEAD)" = "$sha" ]
           git -C ../CodingStandards checkout -q FETCH_HEAD
           cmp hooks/dispatch.sh ../CodingStandards/hooks/dispatch.sh
-          test -x hooks/dispatch.sh
+          test -x hooks/dispatch.sh || { echo "::error::hooks/dispatch.sh is not executable"; exit 1; }
           [ "$(git ls-files -s hooks/dispatch.sh | cut -c1-6)" = 100755 ] || { echo "::error::hooks/dispatch.sh must be committed as 100755"; exit 1; }
       - uses: actions/setup-node@v4
         with:

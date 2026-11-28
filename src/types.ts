@@ -25,6 +25,12 @@ export interface DebateState {
   agreedSolution: string;
   pendingPrompt: string | null;
   lastError: string | null;
+  pendingCommit: PendingCommit | null;
+}
+
+// The full transcript a state change will write, saved before it is written.
+export interface PendingCommit {
+  transcript: string;
 }
 
 export interface TagteamConfig {

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -16,25 +16,41 @@ const turn = (overrides: Partial<ChatGptTurn>): ChatGptTurn => ({
 });
 
 describe('Transcript', () => {
-  it('appends to docs/debates/<id>.md', async () => {
+  it('replaces docs/debates/<id>.md atomically, leaving no temp files', async () => {
     const root = await mkdtemp(join(tmpdir(), 'tagteam-transcript-'));
     const transcript = new Transcript(root);
-    await transcript.append('d-1', 'one\n');
-    await transcript.append('d-1', 'two\n');
+    expect(await transcript.read('d-1')).toBe('');
+    await transcript.write('d-1', 'one\n');
+    await transcript.write('d-1', 'one\ntwo\n');
     expect(transcript.pathFor('d-1')).toBe(join('docs', 'debates', 'd-1.md'));
     expect(await readFile(join(root, 'docs', 'debates', 'd-1.md'), 'utf8')).toBe('one\ntwo\n');
-  });
-
-  it('reports whether a transcript exists', async () => {
-    const transcript = new Transcript(await mkdtemp(join(tmpdir(), 'tagteam-transcript-')));
-    expect(await transcript.exists('d-1')).toBe(false);
-    await transcript.append('d-1', 'x');
+    expect(await readdir(join(root, 'docs', 'debates'))).toEqual(['d-1.md']);
     expect(await transcript.exists('d-1')).toBe(true);
   });
+});
 
+describe('Transcript symlinks', () => {
+  it('refuses a symlinked debates folder', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'tagteam-transcript-'));
+    const elsewhere = await mkdtemp(join(tmpdir(), 'tagteam-elsewhere-'));
+    await mkdir(join(root, 'docs'));
+    await symlink(elsewhere, join(root, 'docs', 'debates'));
+    await expect(new Transcript(root).write('d-1', 'x')).rejects.toThrow(/symlink/);
+    expect(await readdir(elsewhere)).toEqual([]);
+  });
+
+  it('refuses a symlinked transcript file', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'tagteam-transcript-'));
+    const victim = join(root, 'victim.txt');
+    await writeFile(victim, 'keep');
+    await mkdir(join(root, 'docs', 'debates'), { recursive: true });
+    await symlink(victim, join(root, 'docs', 'debates', 'd-1.md'));
+    await expect(new Transcript(root).write('d-1', 'x')).rejects.toThrow(/symlink/);
+    expect(await readFile(victim, 'utf8')).toBe('keep');
+  });
   it('rejects path-like ids', async () => {
     const transcript = new Transcript(await mkdtemp(join(tmpdir(), 'tagteam-transcript-')));
-    await expect(transcript.append('../x', 'y')).rejects.toThrow(RefereeError);
+    await expect(transcript.write('../x', 'y')).rejects.toThrow(RefereeError);
   });
 });
 

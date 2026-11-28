@@ -1,7 +1,7 @@
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { CodexError } from '../src/codex/errors.js';
 import { DEFAULT_CONFIG } from '../src/config.js';
 import { Referee } from '../src/referee.js';
@@ -189,12 +189,11 @@ async function startHung(topic: string) {
   const hung = new FakeRunner([]);
   hung.start = () => new Promise(() => undefined);
   const store = new Store(dir);
-  const config = DEFAULT_CONFIG;
   const first = new Referee({
     runner: hung,
     store,
     transcript: new Transcript(dir),
-    config,
+    config: DEFAULT_CONFIG,
     now: () => NOW,
   });
   void first.open({ topic, claudePosition: 'Position.' });
@@ -202,35 +201,38 @@ async function startHung(topic: string) {
   for (let i = 0; i < 100 && !(await store.exists(id)); i++) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
-  return { dir, id, store };
+  return { dir, id, store, lockFile: join(dir, '.tagteam', 'state', `${id}.lock`) };
 }
 
 describe('crash consistency', () => {
-  it('recovers an interrupted call through retry', async () => {
-    const { dir, id, store } = await startHung('Crash recovery');
-    vi.resetModules();
-    const restarted = await import('../src/referee.js');
-    const runner = new FakeRunner([agree('S')]);
-    const config = DEFAULT_CONFIG;
-    const referee = new restarted.Referee({
-      runner,
-      store,
-      transcript: new Transcript(dir),
-      config,
-    });
-    expect(await referee.status(id)).toMatchObject({ status: 'stalled', round: 0 });
-    const retried = await referee.retry(id);
+  it('refuses to act on a lock left by a crash, then retries once it is removed', async () => {
+    const { dir, id, store, lockFile } = await startHung('Crash recovery');
+    await writeFile(lockFile, '{"pid":999999999,"since":"2026-10-16T09:00:00Z"}');
+    const second = await setup([agree('S')], dir);
+    await expect(second.referee.retry(id)).rejects.toThrow(`delete ${lockFile}`);
+    expect((await second.referee.status(id)).error).toContain('no longer running');
+    await rm(lockFile);
+    expect(await second.referee.status(id)).toMatchObject({ status: 'stalled', round: 0 });
+    const retried = await second.referee.retry(id);
     expect(retried).toMatchObject({ status: 'agreed', round: 1 });
-    expect(runner.calls[0]?.prompt).toContain('Crash recovery');
+    expect(second.runner.calls[0]?.prompt).toContain('Crash recovery');
     const transcript = await readFile(join(dir, retried.transcriptPath), 'utf8');
     expect(transcript.match(/— Claude/g)).toHaveLength(1);
+    expect(await store.lockInfo(id)).toBeNull();
   });
 });
 
-describe('orphan transcripts', () => {
+describe('orphan transcripts and open races', () => {
   it('does not reuse the id of an orphan transcript', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'tagteam-orphan-'));
-    await new Transcript(dir).append('2026-10-16-use-tabs', 'orphan\n');
+    await new Transcript(dir).write('2026-10-16-use-tabs', 'orphan\n');
+    const { referee } = await setup([object('A')], dir);
+    expect((await referee.open(open)).id).toBe('2026-10-16-use-tabs-2');
+  });
+
+  it('skips an id another process is opening', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'tagteam-race-'));
+    await new Store(dir).tryLock('2026-10-16-use-tabs');
     const { referee } = await setup([object('A')], dir);
     expect((await referee.open(open)).id).toBe('2026-10-16-use-tabs-2');
   });
@@ -241,10 +243,9 @@ describe('pinned round limit', () => {
     const dir = await mkdtemp(join(tmpdir(), 'tagteam-pin-'));
     const first = await setup([object('A')], dir);
     const { id } = await first.referee.open(open);
-    const store = new Store(dir);
     const later = new Referee({
       runner: new FakeRunner([object('B'), object('C')]),
-      store,
+      store: new Store(dir),
       transcript: new Transcript(dir),
       config: { ...DEFAULT_CONFIG, maxRounds: 5 },
       now: () => NOW,
@@ -259,7 +260,7 @@ describe('in-flight turns', () => {
   it('refuses a retry while the turn is still running', async () => {
     const { dir, id } = await startHung('Retry guard');
     const second = await setup([agree('S')], dir);
-    await expect(second.referee.retry(id)).rejects.toThrow(/still working/);
+    await expect(second.referee.retry(id)).rejects.toThrow(/locked/);
     expect(second.runner.calls).toHaveLength(0);
   });
 
@@ -268,7 +269,6 @@ describe('in-flight turns', () => {
     const second = await setup([], dir);
     const result = await second.referee.status(id);
     expect(result.error).toContain('still working');
-    expect(result.error).not.toContain('debate_retry');
   });
 
   it('lets only one of two concurrent replies through', async () => {

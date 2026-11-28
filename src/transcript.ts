@@ -1,6 +1,6 @@
-import { access, appendFile, mkdir } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { assertValidId } from './ids.js';
+import { readIfPresent, writeAtomic } from './safefs.js';
 import type { ChatGptTurn, DebateState, TagteamConfig } from './types.js';
 
 export class Transcript {
@@ -11,20 +11,18 @@ export class Transcript {
     return join('docs', 'debates', `${id}.md`);
   }
 
-  async append(id: string, text: string): Promise<void> {
-    const file = join(this.root, this.pathFor(id));
-    await mkdir(dirname(file), { recursive: true });
-    await appendFile(file, text, 'utf8');
+  async read(id: string): Promise<string> {
+    return (await readIfPresent(this.root, this.pathFor(id))) ?? '';
+  }
+
+  async write(id: string, text: string): Promise<void> {
+    await writeAtomic(this.root, this.pathFor(id), text);
   }
 
   async exists(id: string): Promise<boolean> {
-    return access(join(this.root, this.pathFor(id))).then(
-      () => true,
-      () => false,
-    );
+    return (await readIfPresent(this.root, this.pathFor(id))) !== null;
   }
 }
-
 export function renderHeader(state: DebateState, config: TagteamConfig): string {
   return `# Debate: ${state.topic}\n\n- Id: ${state.id}\n- Opened: ${state.createdAt}\n- Model: ${config.model ?? 'Codex default'}\n- Max rounds: ${config.maxRounds}\n\n`;
 }

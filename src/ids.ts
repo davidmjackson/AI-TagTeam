@@ -19,12 +19,3 @@ export function dayStamp(date: Date): string {
 export function assertValidId(id: string): void {
   if (!ID_PATTERN.test(id)) throw new RefereeError(`Invalid debate id "${id}".`);
 }
-
-export async function uniqueId(
-  base: string,
-  taken: (id: string) => Promise<boolean>,
-): Promise<string> {
-  let id = base;
-  for (let n = 2; await taken(id); n += 1) id = `${base}-${n}`;
-  return id;
-}

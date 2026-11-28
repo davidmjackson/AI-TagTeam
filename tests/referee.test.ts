@@ -210,7 +210,10 @@ describe('crash consistency', () => {
     await writeFile(lockFile, '{"pid":999999999,"since":"2026-10-16T09:00:00Z"}');
     const second = await setup([agree('S')], dir);
     await expect(second.referee.retry(id)).rejects.toThrow(`delete ${lockFile}`);
-    expect((await second.referee.status(id)).error).toContain('no longer running');
+    expect((await second.referee.status(id)).blocked).toMatchObject({
+      kind: 'stale-lock',
+      lockPath: lockFile,
+    });
     await rm(lockFile);
     expect(await second.referee.status(id)).toMatchObject({ status: 'stalled', round: 0 });
     const retried = await second.referee.retry(id);
@@ -268,7 +271,7 @@ describe('in-flight turns', () => {
     const { dir, id } = await startHung('Status guard');
     const second = await setup([], dir);
     const result = await second.referee.status(id);
-    expect(result.error).toContain('still working');
+    expect(result.blocked).toEqual({ kind: 'working' });
   });
 
   it('lets only one of two concurrent replies through', async () => {

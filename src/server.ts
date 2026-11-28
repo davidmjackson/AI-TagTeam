@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { formatResult } from './format.js';
+import { formatError, formatResult } from './format.js';
 import type { Referee } from './referee.js';
 import type { TurnResult } from './types.js';
 import { VERSION } from './version.js';
@@ -35,10 +35,7 @@ async function respond(owner: string, run: () => Promise<TurnResult>): Promise<C
   try {
     return { content: [{ type: 'text', text: formatResult(await run(), owner) }] };
   } catch (err) {
-    return {
-      isError: true,
-      content: [{ type: 'text', text: err instanceof Error ? err.message : String(err) }],
-    };
+    return { isError: true, content: [{ type: 'text', text: formatError(err, owner) }] };
   }
 }
 

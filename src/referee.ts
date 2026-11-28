@@ -2,7 +2,7 @@ import { AUTH_HINT, CodexError } from './codex/errors.js';
 import type { CodexReply, CodexRunner } from './codex/runner.js';
 import { dayStamp, slugify } from './ids.js';
 import { followUpPrompt, openingPrompt } from './prompts.js';
-import { RefereeError, STILL_WORKING, assertAllowed, nextStatus } from './rules.js';
+import { RefereeError, assertAllowed, nextStatus } from './rules.js';
 import type { Store } from './store.js';
 import {
   type Transcript,
@@ -33,8 +33,6 @@ export interface OpenInput {
 
 const AWAITING =
   'Awaiting ChatGPT. If this persists, the referee was interrupted: call debate_retry.';
-const PENDING =
-  'An interrupted write is pending; any debate action, such as debate_retry, finishes it.';
 const MAX_SUFFIX = 1000;
 
 interface StateSeed {
@@ -142,23 +140,24 @@ export class Referee {
     const state = await this.deps.store.load(id);
     const result = this.result(state);
     const lock = await this.deps.store.lockInfo(id);
-    if (lock !== null) {
-      if (isAlive(lock.pid)) return { ...result, error: STILL_WORKING };
-      return {
-        ...result,
-        error: `Lock ${lock.path} was left by a process that is no longer running. Delete it to continue the debate.`,
-      };
-    }
-    return state.pendingCommit === null ? result : { ...result, error: PENDING };
+    if (lock !== null)
+      return isAlive(lock.pid)
+        ? { ...result, blocked: { kind: 'working' } }
+        : { ...result, blocked: { kind: 'stale-lock', lockPath: lock.path } };
+    return state.pendingCommit === null ? result : { ...result, blocked: { kind: 'pending' } };
   }
 
   private async claimNewId(base: string): Promise<string> {
     for (let n = 1; n <= MAX_SUFFIX; n += 1) {
       const id = n === 1 ? base : `${base}-${n}`;
       if (!(await this.deps.store.tryLock(id))) continue;
-      const taken = (await this.deps.store.exists(id)) || (await this.deps.transcript.exists(id));
+      let taken = true;
+      try {
+        taken = (await this.deps.store.exists(id)) || (await this.deps.transcript.exists(id));
+      } finally {
+        if (taken) await this.deps.store.unlock(id);
+      }
       if (!taken) return id;
-      await this.deps.store.unlock(id);
     }
     throw new RefereeError(`Too many debates named "${base}" today.`);
   }

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_CONFIG } from '../src/config.js';
+import { formatResult } from '../src/format.js';
 import { Referee } from '../src/referee.js';
 import { Store } from '../src/store.js';
 import { Transcript } from '../src/transcript.js';
@@ -60,14 +61,16 @@ describe('interrupted commit of an AGREE', () => {
     const id = (await readdir(join(t.dir, '.tagteam', 'state')))
       .find((f) => f.endsWith('.json'))!
       .replace('.json', '');
-    expect((await t.referee.status(id)).error).toContain('interrupted write');
+    const shown = formatResult(await t.referee.status(id), 'Alex');
+    expect(shown).toContain('interrupted write is pending');
+    expect(shown).not.toContain('Proceed with the agreed solution');
     const recovered = await t.referee.retry(id);
     expect(recovered).toMatchObject({ status: 'agreed', round: 1, agreedSolution: 'Use tabs.' });
     expect(t.runner.calls).toHaveLength(1);
     const text = await t.read(id);
     expect(text.match(/Round 1\/3 — ChatGPT/g)).toHaveLength(1);
     expect(text.match(/## Outcome: AGREED/g)).toHaveLength(1);
-    expect(text.endsWith('Use tabs.\n\n')).toBe(true);
+    expect(text.endsWith('Use tabs.\n')).toBe(true);
   });
 });
 
@@ -105,8 +108,22 @@ describe('the completion window', () => {
       .find((f) => f.endsWith('.json'))!
       .replace('.json', '');
     await expect(t.referee.retry(id)).rejects.toThrow(/locked/);
+    const shown = formatResult(await t.referee.status(id), 'Alex');
+    expect(shown).toContain('still working');
+    expect(shown).not.toContain('call debate_retry only when');
     release();
     await expect(opening).resolves.toMatchObject({ status: 'agreed' });
     expect(t.runner.calls).toHaveLength(1);
+  });
+});
+
+describe('opening failures', () => {
+  it('releases the candidate lock when the existence check throws', async () => {
+    const t = await setup([object('A')]);
+    t.transcript.exists = async () => {
+      throw new Error('EIO');
+    };
+    await expect(t.referee.open(open)).rejects.toThrow('EIO');
+    expect(await readdir(join(t.dir, '.tagteam', 'state'))).toEqual([]);
   });
 });

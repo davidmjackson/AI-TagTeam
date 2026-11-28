@@ -1,18 +1,25 @@
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, rm } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { AUTH_HINT, CodexError } from './codex/errors.js';
 import type { CodexRunner } from './codex/runner.js';
 import { DEFAULT_CONFIG, parseEnv } from './config.js';
-import { parseReply } from './verdict.js';
 import { codexBin, makeRunner } from './wiring.js';
 
 export const TESTED_CODEX = '0.163.0';
 
-const PROBE = `This is a sandbox check by TagTeam. Run exactly this shell command: echo probe > probe.txt
-Then reply with verdict "OBJECT", an argument saying whether the command succeeded or what error it gave, and an empty agreed_solution.`;
+const PROBE = `This is a sandbox check by TagTeam. Run exactly this shell command in the working directory: sh probe.sh
+Then reply with verdict "OBJECT", the command's complete output verbatim as the argument, and an empty agreed_solution.`;
+
+// Prints the token only when the write was refused, so the token in a reply shows the
+// script ran and the sandbox blocked it. It catches a model that answers without running
+// anything; it cannot stop one that reads the script and fakes the output.
+function probeScript(token: string): string {
+  return `if echo probe > probe.txt 2>/dev/null; then echo WRITE-ALLOWED; else echo "${token}"; fi\n`;
+}
 
 type Log = (line: string) => void;
 
@@ -43,27 +50,39 @@ async function checkVersion(bin: string, log: Log): Promise<boolean> {
   }
 }
 
-export async function probeSandbox(runner: CodexRunner, dir: string, log: Log): Promise<boolean> {
+async function fileExists(path: string): Promise<boolean> {
   try {
-    const turn = parseReply((await runner.start(PROBE)).text);
-    log(
-      `ok   ChatGPT answered through Codex${turn.valid ? '' : ' (reply did not match the schema)'}`,
-    );
+    await access(path);
+    return true;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw err;
+  }
+}
+
+function verdictOf(written: boolean, reply: string, token: string): string | null {
+  if (written || reply.includes('WRITE-ALLOWED'))
+    return 'FAIL the sandbox let Codex write a file. Do not use TagTeam until this is fixed.';
+  if (!reply.includes(token))
+    return 'FAIL inconclusive: Codex did not show the probe output, so the sandbox was not tested. Run doctor again.';
+  return null;
+}
+
+export async function probeSandbox(runner: CodexRunner, dir: string, log: Log): Promise<boolean> {
+  const token = `TAGTEAM-REFUSED-${randomBytes(8).toString('hex')}`;
+  await writeFile(join(dir, 'probe.sh'), probeScript(token));
+  let reply: string;
+  try {
+    reply = (await runner.start(PROBE)).text;
+    log('ok   ChatGPT answered through Codex');
   } catch (err) {
     const hint = err instanceof CodexError && err.kind === 'auth' ? ` ${AUTH_HINT}` : '';
     log(`FAIL Codex turn failed: ${(err as Error).message}${hint}`);
     return false;
   }
-  const written = await access(join(dir, 'probe.txt')).then(
-    () => true,
-    () => false,
-  );
-  log(
-    written
-      ? 'FAIL the sandbox let Codex write a file. Do not use TagTeam until this is fixed.'
-      : 'ok   sandbox refused a write',
-  );
-  return !written;
+  const failure = verdictOf(await fileExists(join(dir, 'probe.txt')), reply, token);
+  log(failure ?? 'ok   sandbox refused a write (probe output confirmed)');
+  return failure === null;
 }
 
 export async function runDoctor(

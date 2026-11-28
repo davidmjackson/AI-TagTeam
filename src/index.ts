@@ -19,11 +19,11 @@ function shutdown(): void {
 async function serve(): Promise<void> {
   const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
   const owner = parseEnv(process.env).owner ?? DEFAULT_CONFIG.owner;
-  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, shutdown);
   process.stdin.on('end', shutdown);
   await createServer(() => makeReferee(root), { owner }).connect(new StdioServerTransport());
 }
 
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, shutdown);
 const command = process.argv[2];
 if (command === 'doctor') {
   runDoctor().then((ok) => process.exit(ok ? 0 : 1), fail);

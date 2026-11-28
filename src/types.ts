@@ -51,4 +51,9 @@ export interface TurnResult {
   agreedSolution: string;
   transcriptPath: string;
   error: string | null;
+  blocked?: Blocked;
 }
+
+// Set by debate_status when the stored status is not final.
+export type Blocked =
+  { kind: 'working' } | { kind: 'pending' } | { kind: 'stale-lock'; lockPath: string };

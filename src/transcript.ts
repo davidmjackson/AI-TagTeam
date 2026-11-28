@@ -12,11 +12,13 @@ export class Transcript {
   }
 
   async read(id: string): Promise<string> {
-    return (await readIfPresent(this.root, this.pathFor(id))) ?? '';
+    const text = (await readIfPresent(this.root, this.pathFor(id))) ?? '';
+    return text === '' ? '' : `${text.replace(/\n+$/, '')}\n\n`;
   }
 
+  // Stored with exactly one trailing newline; read() restores the blank line before the next entry.
   async write(id: string, text: string): Promise<void> {
-    await writeAtomic(this.root, this.pathFor(id), text);
+    await writeAtomic(this.root, this.pathFor(id), `${text.replace(/\n+$/, '')}\n`);
   }
 
   async exists(id: string): Promise<boolean> {

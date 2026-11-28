@@ -336,3 +336,4 @@ case "$MODE" in
   post) shift || true; run_post "${1:-}" ;;
   *) log "unknown mode: $MODE"; exit 2 ;;
 esac
+# drift

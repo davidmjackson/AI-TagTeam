@@ -2,7 +2,11 @@
 
 Done means: from Claude Code in any repo, a debate can be opened with ChatGPT via Codex,
 runs up to 3 rounds, ends as agreed (only ChatGPT can make it so) or escalated to David,
-and leaves a verbatim transcript in `docs/debates/`. Anything else is a new project.
+and leaves a verbatim transcript in `docs/debates/`.
+
+Public release (0.2.0) done means: anyone can install it with one `claude mcp add` line,
+configure it with `TAGTEAM_*` env vars, and `tagteam doctor` proves Codex is signed in and
+sandboxed. Anything else is a new project.
 
 **Where the weight is earned:** the referee's neutrality rules (`src/rules.ts`,
 `src/verdict.ts`, `src/referee.ts`) and the read-only Codex invocation

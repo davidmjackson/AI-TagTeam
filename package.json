@@ -1,11 +1,30 @@
 {
   "name": "ai-tagteam",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.2.0",
+  "description": "MCP server that lets Claude Code debate decisions with ChatGPT through the Codex CLI, read-only, with a referee that owns the verdict and the transcript.",
   "type": "module",
-  "bin": {
-    "tagteam-referee": "dist/index.js"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davidmjackson/AI-TagTeam.git"
   },
+  "homepage": "https://github.com/davidmjackson/AI-TagTeam#readme",
+  "bugs": "https://github.com/davidmjackson/AI-TagTeam/issues",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "codex",
+    "chatgpt",
+    "code-review"
+  ],
+  "bin": {
+    "tagteam": "dist/index.js"
+  },
+  "files": [
+    "dist",
+    "schema",
+    "templates"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -18,7 +37,10 @@
     "test": "vitest run --coverage",
     "dup": "jscpd .",
     "verify": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run dup && npm run build",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "prepack": "rm -rf dist && npm run build",
+    "prepublishOnly": "npm run verify",
+    "pack:check": "tsx scripts/pack-check.ts"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",

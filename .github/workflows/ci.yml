@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, feat/referee]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -18,3 +18,4 @@ jobs:
           node-version: '20'
       - run: npm ci
       - run: npm run verify
+      - run: npm run pack:check

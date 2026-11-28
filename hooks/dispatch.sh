@@ -79,7 +79,8 @@ lint_csharp() {
 lint_js() {
   local file="$1" dir; dir="$(dirname "$file")"
   require npx || return 1
-  npx --no -- prettier --write "$file" && ( cd "$dir" && npx --no -- eslint "$file" )
+  # From the file's directory, so npx resolves the project's pinned tools.
+  ( cd "$dir" && npx --no -- prettier --write "$file" && npx --no -- eslint "$file" )
 }
 
 lint_python() {
@@ -173,14 +174,46 @@ check_module_length() {
   done < <(python_modules)
 }
 
-# pytest when installed; otherwise unittest, which errors on a pytest-only suite
-# because it discovers no tests.
+# The project declares its runner, so the gate never guesses which tests exist:
+# unittest silently skips pytest-style tests.
+declared_test_runner() {
+  local runner
+  runner="$(pyproject_value tool.quality.test-runner)"
+  case $? in
+    0) ;;
+    "$NO_PYPROJECT_KEY")
+      log "Declare the test runner: add test-runner = \"pytest\" or \"unittest\" under [tool.quality] in pyproject.toml."
+      return 1 ;;
+    *) log "cannot read the declared test runner."; return 1 ;;
+  esac
+  case "$runner" in
+    pytest|unittest) printf '%s\n' "$runner" ;;
+    *) log "test-runner \"$runner\" is not one of: pytest, unittest."; return 1 ;;
+  esac
+}
+
+# Python before 3.12 exits 0 when unittest discovers nothing, so zero tests is
+# checked from the output rather than trusted to the exit code.
+run_unittest() {
+  local output
+  output="$(coverage run -m unittest discover -s tests 2>&1)"
+  local status=$?
+  printf '%s\n' "$output"
+  grep -q '^Ran 0 tests' <<<"$output" && { echo "unittest ran no tests."; return 1; }
+  return "$status"
+}
+
 check_python_tests() {
-  local runner=(-m unittest discover -s tests)
+  local runner
+  runner="$(declared_test_runner)" || { GATE_FAILED=1; return 0; }
   require coverage || return 0
-  have pytest && runner=(-m pytest)
-  check "Python tests" coverage run "${runner[@]}" &&
-    check "Python coverage" coverage report --fail-under="$COVERAGE_MIN"
+  if [ "$runner" = pytest ]; then
+    require pytest || return 0
+    check "Python tests" coverage run -m pytest || return 0
+  else
+    check "Python tests" run_unittest || return 0
+  fi
+  check "Python coverage" coverage report --fail-under="$COVERAGE_MIN"
 }
 
 gate_python() {
@@ -193,28 +226,38 @@ gate_python() {
   check_module_length
 }
 
-# Exit code the pyproject probe uses for "no tool.ruff table". Python exits 1 on an
+# Exit code the pyproject probe uses for "key absent". Python exits 1 on an
 # uncaught exception, so absence needs a code nothing else produces.
-NO_RUFF_TABLE=10
+NO_PYPROJECT_KEY=10
 
-# Ruff's three config forms. Exit 0: configured, 1: not, 2: cannot tell.
-ruff_config() {
-  { [ -f .ruff.toml ] || [ -f ruff.toml ]; } && return 0
-  [ -f pyproject.toml ] || return 1
+# pyproject_value <dotted.key>: prints the value. Exit 0: found,
+# NO_PYPROJECT_KEY: absent (or no pyproject.toml), anything else: cannot tell.
+pyproject_value() {
+  [ -f pyproject.toml ] || return "$NO_PYPROJECT_KEY"
   require python3 || return 2
   python3 -c 'import sys
 try:
     import tomllib
     with open("pyproject.toml", "rb") as f:
-        tool = tomllib.load(f).get("tool", {})
+        node = tomllib.load(f)
 except (ImportError, OSError, ValueError) as error:
     sys.exit(f"[quality] pyproject.toml cannot be read: {error}")
-if not isinstance(tool, dict):
-    sys.exit("[quality] pyproject.toml: tool is not a table.")
-sys.exit(0 if "ruff" in tool else int(sys.argv[1]))' "$NO_RUFF_TABLE"
+for key in sys.argv[2].split("."):
+    if not isinstance(node, dict):
+        sys.exit(f"[quality] pyproject.toml: the parent of {key} is not a table.")
+    if key not in node:
+        sys.exit(int(sys.argv[1]))
+    node = node[key]
+print(node if isinstance(node, str) else "")' "$NO_PYPROJECT_KEY" "$1"
+}
+
+# Ruff's three config forms. Exit 0: configured, 1: not, 2: cannot tell.
+ruff_config() {
+  { [ -f .ruff.toml ] || [ -f ruff.toml ]; } && return 0
+  pyproject_value tool.ruff >/dev/null
   case $? in
     0) return 0 ;;
-    "$NO_RUFF_TABLE") return 1 ;;
+    "$NO_PYPROJECT_KEY") return 1 ;;
     *) return 2 ;;
   esac
 }

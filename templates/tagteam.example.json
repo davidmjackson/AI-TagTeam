@@ -1,5 +1,4 @@
 {
-  "model": "gpt-6.1-sol",
   "checkpoints": [
     "design-final: before a design or spec is finalised",
     "major-refactor: before restructuring more than one module",

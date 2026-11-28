@@ -13,7 +13,7 @@ async function main(): Promise<void> {
       'Exported TypeScript functions should use camelCase. This is a connectivity check; answer briefly.',
   });
   process.stdout.write(
-    `${formatResult(result)}\n\nTranscript: ${join(root, result.transcriptPath)}\n`,
+    `${formatResult(result, 'the user')}\n\nTranscript: ${join(root, result.transcriptPath)}\n`,
   );
   if (result.status === 'stalled') throw new Error(`Codex turn failed: ${result.error ?? ''}`);
   if (result.chatgpt.startsWith('[referee]'))

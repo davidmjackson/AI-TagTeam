@@ -25,10 +25,17 @@ export interface DebateState {
   agreedSolution: string;
   pendingPrompt: string | null;
   lastError: string | null;
+  pendingCommit: PendingCommit | null;
+}
+
+// The full transcript a state change will write, saved before it is written.
+export interface PendingCommit {
+  transcript: string;
 }
 
 export interface TagteamConfig {
-  model: string;
+  owner: string;
+  model: string | null;
   checkpoints: string[];
   maxRounds: number;
   timeoutMs: number;
@@ -44,4 +51,9 @@ export interface TurnResult {
   agreedSolution: string;
   transcriptPath: string;
   error: string | null;
+  blocked?: Blocked;
 }
+
+// Set by debate_status when the stored status is not final.
+export type Blocked =
+  { kind: 'working' } | { kind: 'pending' } | { kind: 'stale-lock'; lockPath: string };

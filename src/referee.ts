@@ -1,8 +1,8 @@
 import { AUTH_HINT, CodexError } from './codex/errors.js';
 import type { CodexReply, CodexRunner } from './codex/runner.js';
-import { dayStamp, slugify, uniqueId } from './ids.js';
+import { dayStamp, slugify } from './ids.js';
 import { followUpPrompt, openingPrompt } from './prompts.js';
-import { RefereeError, STILL_WORKING, assertAllowed, nextStatus } from './rules.js';
+import { RefereeError, assertAllowed, nextStatus } from './rules.js';
 import type { Store } from './store.js';
 import {
   type Transcript,
@@ -31,10 +31,9 @@ export interface OpenInput {
   files?: string[];
 }
 
-const inFlight = new Set<string>();
-
 const AWAITING =
   'Awaiting ChatGPT. If this persists, the referee was interrupted: call debate_retry.';
+const MAX_SUFFIX = 1000;
 
 interface StateSeed {
   id: string;
@@ -57,6 +56,7 @@ function newState({ createdAt, ...seed }: StateSeed): DebateState {
     agreedSolution: '',
     pendingPrompt: null,
     lastError: null,
+    pendingCommit: null,
   };
 }
 
@@ -65,129 +65,180 @@ function describeFailure(err: unknown): string {
   return err instanceof CodexError && err.kind === 'auth' ? `${message} ${AUTH_HINT}` : message;
 }
 
+function isAlive(pid: number | null): boolean {
+  if (pid === null) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
 export class Referee {
   constructor(private readonly deps: RefereeDeps) {}
 
   async open(input: OpenInput): Promise<TurnResult> {
     const now = (this.deps.now ?? (() => new Date()))();
-    const base = `${dayStamp(now)}-${slugify(input.topic)}`;
-    const id = await uniqueId(
-      base,
-      async (candidate) =>
-        (await this.deps.store.exists(candidate)) || (await this.deps.transcript.exists(candidate)),
-    );
-    const key = this.claim(id);
-    const { maxRounds } = this.deps.config;
-    const state = newState({
-      id,
-      topic: input.topic,
-      createdAt: now,
-      transcriptPath: this.deps.transcript.pathFor(id),
-      maxRounds,
+    const id = await this.claimNewId(`${dayStamp(now)}-${slugify(input.topic)}`);
+    return this.locked(id, async () => {
+      const { maxRounds, owner } = this.deps.config;
+      const state = newState({
+        id,
+        topic: input.topic,
+        createdAt: now,
+        transcriptPath: this.deps.transcript.pathFor(id),
+        maxRounds,
+      });
+      const prompt = openingPrompt({ ...input, files: input.files ?? [] }, maxRounds, owner);
+      const header = renderHeader(state, this.deps.config);
+      return this.claudeTurn(state, header, input.claudePosition, prompt);
     });
-    await this.guard(key, () =>
-      this.deps.transcript.append(id, renderHeader(state, this.deps.config)),
-    );
-    const prompt = openingPrompt({ ...input, files: input.files ?? [] }, maxRounds);
-    return this.claudeTurn(state, input.claudePosition, prompt);
   }
 
   async reply(id: string, response: string): Promise<TurnResult> {
-    const state = await this.deps.store.load(id);
-    assertAllowed('reply', state.status);
-    this.claim(id);
-    const prompt = followUpPrompt(response, state.round + 1, state.maxRounds);
-    return this.claudeTurn(state, response, prompt);
+    await this.deps.store.lock(id);
+    return this.locked(id, async () => {
+      const state = await this.recover(id);
+      assertAllowed('reply', state.status);
+      const prompt = followUpPrompt(
+        response,
+        state.round + 1,
+        state.maxRounds,
+        this.deps.config.owner,
+      );
+      return this.claudeTurn(state, await this.deps.transcript.read(id), response, prompt);
+    });
   }
 
   async retry(id: string): Promise<TurnResult> {
-    const state = await this.deps.store.load(id);
-    assertAllowed('retry', state.status);
-    const key = this.claim(id);
-    await this.guard(key, () =>
-      this.deps.transcript.append(id, renderNote('Retrying the failed ChatGPT turn.')),
-    );
-    return this.exchange(state, state.pendingPrompt ?? '');
+    await this.deps.store.lock(id);
+    return this.locked(id, async () => {
+      const before = await this.deps.store.load(id);
+      const state = await this.recover(id, before);
+      if (before.pendingCommit !== null) return this.result(state);
+      assertAllowed('retry', state.status);
+      const transcript = `${await this.deps.transcript.read(id)}${renderNote('Retrying the failed ChatGPT turn.')}`;
+      await this.commit(transcript, state);
+      return this.exchange(state, transcript, state.pendingPrompt ?? '');
+    });
   }
 
   async recordRuling(id: string, ruling: string): Promise<TurnResult> {
-    const state = await this.deps.store.load(id);
-    assertAllowed('ruling', state.status);
-    state.status = 'ruled';
-    await this.deps.store.save(state);
-    await this.deps.transcript.append(id, renderRuling(ruling));
-    return this.result(state);
+    await this.deps.store.lock(id);
+    return this.locked(id, async () => {
+      const state = await this.recover(id);
+      assertAllowed('ruling', state.status);
+      const next: DebateState = { ...state, status: 'ruled' };
+      const transcript = `${await this.deps.transcript.read(id)}${renderRuling(ruling, this.deps.config.owner)}`;
+      await this.commit(transcript, next);
+      return this.result(next);
+    });
   }
 
   async status(id: string): Promise<TurnResult> {
-    const result = this.result(await this.deps.store.load(id));
-    return inFlight.has(this.flightKey(id)) ? { ...result, error: STILL_WORKING } : result;
+    const state = await this.deps.store.load(id);
+    const result = this.result(state);
+    const lock = await this.deps.store.lockInfo(id);
+    if (lock !== null)
+      return isAlive(lock.pid)
+        ? { ...result, blocked: { kind: 'working' } }
+        : { ...result, blocked: { kind: 'stale-lock', lockPath: lock.path } };
+    return state.pendingCommit === null ? result : { ...result, blocked: { kind: 'pending' } };
   }
 
-  private flightKey(id: string): string {
-    return this.deps.store.statePath(id);
-  }
-
-  private claim(id: string): string {
-    const key = this.flightKey(id);
-    if (inFlight.has(key))
-      throw new RefereeError('ChatGPT is still working on this turn; wait for it to finish.');
-    inFlight.add(key);
-    return key;
-  }
-
-  private async guard(key: string, work: () => Promise<void>): Promise<void> {
-    try {
-      await work();
-    } catch (err) {
-      inFlight.delete(key);
-      throw err;
+  private async claimNewId(base: string): Promise<string> {
+    for (let n = 1; n <= MAX_SUFFIX; n += 1) {
+      const id = n === 1 ? base : `${base}-${n}`;
+      if (!(await this.deps.store.tryLock(id))) continue;
+      let taken = true;
+      try {
+        taken = (await this.deps.store.exists(id)) || (await this.deps.transcript.exists(id));
+      } finally {
+        if (taken) await this.deps.store.unlock(id);
+      }
+      if (!taken) return id;
     }
+    throw new RefereeError(`Too many debates named "${base}" today.`);
+  }
+
+  private async locked(id: string, work: () => Promise<TurnResult>): Promise<TurnResult> {
+    try {
+      return await work();
+    } finally {
+      await this.deps.store.unlock(id);
+    }
+  }
+
+  private async recover(id: string, loaded?: DebateState): Promise<DebateState> {
+    const state = loaded ?? (await this.deps.store.load(id));
+    if (state.pendingCommit === null) return state;
+    await this.deps.transcript.write(id, state.pendingCommit.transcript);
+    const done = { ...state, pendingCommit: null };
+    await this.deps.store.save(done);
+    return done;
+  }
+
+  private async commit(transcript: string, next: DebateState): Promise<void> {
+    await this.deps.store.save({ ...next, pendingCommit: { transcript } });
+    await this.deps.transcript.write(next.id, transcript);
+    await this.deps.store.save({ ...next, pendingCommit: null });
   }
 
   private async claudeTurn(
     state: DebateState,
+    transcriptSoFar: string,
     message: string,
     prompt: string,
   ): Promise<TurnResult> {
-    state.lastClaude = message;
-    await this.guard(this.flightKey(state.id), () =>
-      this.deps.transcript.append(
-        state.id,
-        renderClaude(state.round + 1, state.maxRounds, message),
-      ),
-    );
-    return this.exchange(state, prompt);
+    const transcript = `${transcriptSoFar}${renderClaude(state.round + 1, state.maxRounds, message)}`;
+    const awaiting: DebateState = {
+      ...state,
+      lastClaude: message,
+      status: 'stalled',
+      pendingPrompt: prompt,
+      lastError: AWAITING,
+    };
+    await this.commit(transcript, awaiting);
+    return this.exchange(awaiting, transcript, prompt);
   }
 
-  private async exchange(state: DebateState, prompt: string): Promise<TurnResult> {
-    const key = this.flightKey(state.id);
+  private async exchange(
+    state: DebateState,
+    transcript: string,
+    prompt: string,
+  ): Promise<TurnResult> {
     let reply: CodexReply;
     try {
-      Object.assign(state, { status: 'stalled', pendingPrompt: prompt, lastError: AWAITING });
-      await this.deps.store.save(state);
-      try {
-        reply = await this.run(state, prompt);
-      } catch (err) {
-        return await this.stall(state, prompt, err);
-      }
-    } finally {
-      inFlight.delete(key);
+      reply = await (state.threadId === null
+        ? this.deps.runner.start(prompt)
+        : this.deps.runner.resume(state.threadId, prompt));
+    } catch (err) {
+      const message = describeFailure(err);
+      const stalled: DebateState = {
+        ...state,
+        status: 'stalled',
+        pendingPrompt: prompt,
+        lastError: message,
+      };
+      await this.commit(
+        `${transcript}${renderNote(`ChatGPT turn failed; round not counted. ${message}`)}`,
+        stalled,
+      );
+      return this.result(stalled);
     }
-    return this.record(state, reply);
+    return this.record(state, transcript, reply);
   }
 
-  private run(state: DebateState, prompt: string): Promise<CodexReply> {
-    return state.threadId === null
-      ? this.deps.runner.start(prompt)
-      : this.deps.runner.resume(state.threadId, prompt);
-  }
-
-  private async record(state: DebateState, reply: CodexReply): Promise<TurnResult> {
+  private async record(
+    state: DebateState,
+    transcript: string,
+    reply: CodexReply,
+  ): Promise<TurnResult> {
     const turn = parseReply(reply.text);
     const round = state.round + 1;
-    const { maxRounds } = state;
-    Object.assign(state, {
+    const next: DebateState = {
+      ...state,
       threadId: reply.threadId,
       round,
       lastVerdict: turn.verdict,
@@ -195,26 +246,19 @@ export class Referee {
       agreedSolution: turn.agreedSolution,
       pendingPrompt: null,
       lastError: null,
-      status: nextStatus(turn.verdict, round, maxRounds),
-    });
-    await this.deps.store.save(state);
-    await this.deps.transcript.append(state.id, renderChatGpt(round, maxRounds, turn));
-    if (state.status === 'agreed')
-      await this.deps.transcript.append(state.id, renderAgreed(turn.agreedSolution));
-    if (state.status === 'escalated')
-      await this.deps.transcript.append(state.id, renderEscalated(state));
-    return this.result(state);
-  }
-
-  private async stall(state: DebateState, prompt: string, err: unknown): Promise<TurnResult> {
-    const message = describeFailure(err);
-    Object.assign(state, { status: 'stalled', pendingPrompt: prompt, lastError: message });
-    await this.deps.store.save(state);
-    await this.deps.transcript.append(
-      state.id,
-      renderNote(`ChatGPT turn failed; round not counted. ${message}`),
+      status: nextStatus(turn.verdict, round, state.maxRounds),
+    };
+    const outcome =
+      next.status === 'agreed'
+        ? renderAgreed(turn.agreedSolution)
+        : next.status === 'escalated'
+          ? renderEscalated(next, this.deps.config.owner)
+          : '';
+    await this.commit(
+      `${transcript}${renderChatGpt(round, state.maxRounds, turn)}${outcome}`,
+      next,
     );
-    return this.result(state);
+    return this.result(next);
   }
 
   private result(state: DebateState): TurnResult {

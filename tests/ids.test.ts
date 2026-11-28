@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { assertValidId, dayStamp, slugify, uniqueId } from '../src/ids.js';
+import { assertValidId, dayStamp, slugify } from '../src/ids.js';
 import { RefereeError } from '../src/rules.js';
 
 describe('slugify', () => {
@@ -31,12 +31,5 @@ describe('assertValidId', () => {
 
   it.each(['../etc/passwd', 'a/b', 'UPPER', '', 'a b', 'a.json'])('rejects %j', (id) => {
     expect(() => assertValidId(id)).toThrow(RefereeError);
-  });
-});
-
-describe('uniqueId', () => {
-  it('suffixes until free', async () => {
-    const taken = new Set(['base', 'base-2']);
-    expect(await uniqueId('base', async (id) => taken.has(id))).toBe('base-3');
   });
 });

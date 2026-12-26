@@ -13,7 +13,7 @@ number of rounds and ends one of two ways:
 
 Every debate leaves a verbatim Markdown transcript in the repo's `docs/debates/`.
 
-![Claude Code checking ChatGPT's objections in a TagTeam debate, then conceding them](https://raw.githubusercontent.com/davidmjackson/AI-TagTeam/main/docs/images/debate.png)
+<img width="1999" height="1376" alt="image" src="https://github.com/user-attachments/assets/454d9ab0-01ca-41ba-9731-e59bdf8b9708" />
 
 _ChatGPT objects; Claude checks the claims against the code and concedes the ones that hold._
 
